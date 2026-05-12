@@ -71,7 +71,8 @@ class RateTrackingEnv(CtrlAviary):
     # Constants
     # ------------------------------------------------------------------
     STEP_TIME_SEC = 2.0    # warm-up before rate command fires
-    ACTION_SCALE  = 0.20   # fraction of HOVER_RPM per motor
+    # ACTION_SCALE  = 0.20   # fraction of HOVER_RPM per motor
+    ACTION_SCALE = 0.08
     MAX_RATE_CMD  = 1.5    # rad/s
     MAX_TILT_DEG  = 75.0
     MAX_XY_M      = 4.0
@@ -101,6 +102,7 @@ class RateTrackingEnv(CtrlAviary):
         self._step_count   = 0
         self._target_rates = np.zeros(3, dtype=np.float32)
         self._prev_action  = np.zeros(4, dtype=np.float32)
+        self._prev_ang_v = np.zeros(3, dtype=np.float32)
 
         # Pass spawn height via initial_xyzs — BaseAviary stores this as
         # INIT_XYZS and uses it on every _housekeeping() / reset() call.
@@ -130,7 +132,13 @@ class RateTrackingEnv(CtrlAviary):
             low=-1.0, high=1.0, shape=(4,), dtype=np.float32
         )
         obs_hi = np.array(
-            [np.inf]*3 + [np.inf]*3 + [np.pi, np.pi] + [1.0]*4,
+            [np.inf] * 3 +  # ang_v
+            [np.inf] * 3 +  # cmd
+            [np.inf] * 3 +  # error
+            [np.pi, np.pi] +  # roll, pitch
+            [np.inf] +  # z
+            [np.inf] +  # vz
+            [1.0] * 4,  # prev action
             dtype=np.float32
         )
         self.observation_space = spaces.Box(
@@ -148,6 +156,7 @@ class RateTrackingEnv(CtrlAviary):
 
         self._step_count   = 0
         self._prev_action  = np.zeros(4, dtype=np.float32)
+        self._prev_ang_v = np.zeros(3, dtype=np.float32)
         self._target_rates = self._sample_command()
 
         return self._build_obs(raw_obs), info
@@ -177,8 +186,10 @@ class RateTrackingEnv(CtrlAviary):
 
         terminated = self._computeTerminated()
         truncated  = self._computeTruncated()
-        reward     = self._computeReward(action, terminated)
+        reward = self._computeReward(action, terminated)
 
+        state_now = self._state()
+        self._prev_ang_v = state_now[_ANGV].copy()
         self._prev_action = action.copy()
 
         return self._build_obs(raw_obs), reward, terminated, truncated, info
@@ -201,19 +212,29 @@ class RateTrackingEnv(CtrlAviary):
         cmd   = self._current_command()
 
         err = ang_v - cmd
-        tracking   = -float(np.dot(err, err))
 
-        z_w        = 1.0 if self._step_count <= self._step_switch else 0.2
-        altitude   = -z_w * float((pos[2] - SPAWN_Z) ** 2)
+        if self._step_count < self._step_switch:
+            tracking_w = 0.5
+        else:
+            tracking_w = 2.0
 
-        attitude   = -0.1  * float(rpy[0]**2 + rpy[1]**2)
+        tracking = -tracking_w * float(np.dot(err, err))
 
-        delta      = action - self._prev_action
-        smoothness = -0.01 * float(np.dot(delta, delta))
+        z_w = 1.0 if self._step_count <= self._step_switch else 0.2
+        altitude = -z_w * float((pos[2] - SPAWN_Z) ** 2)
 
-        crash      = self.CRASH_PENALTY if terminated else 0.0
+        attitude = -0.1 * float(rpy[0] ** 2 + rpy[1] ** 2)
 
-        return tracking + altitude + attitude + smoothness + crash
+        delta = action - self._prev_action
+        smoothness = -0.05 * float(np.dot(delta, delta))
+        effort = -0.001 * float(np.dot(action, action))
+
+        ang_acc = ang_v - self._prev_ang_v
+        ang_acc_penalty = -0.02 * float(np.dot(ang_acc, ang_acc))
+
+        crash = self.CRASH_PENALTY if terminated else 0.0
+
+        return tracking + altitude + attitude + smoothness + ang_acc_penalty + effort + crash
 
     def _computeTerminated(self):
         state    = self._state()
@@ -273,13 +294,22 @@ class RateTrackingEnv(CtrlAviary):
     def _build_obs(self, raw_obs) -> np.ndarray:
         state = np.asarray(raw_obs, dtype=np.float32)
         if state.ndim == 2:
-            state = state[0]   # (NUM_DRONES, 20) → (20,)
+            state = state[0]
+
+        cmd = self._current_command()
+        ang_v = state[_ANGV]
+        err = ang_v - cmd
+        z = state[2:3]
+        vz = state[12:13]
 
         return np.concatenate([
-            state[_ANGV],           # 3: wx, wy, wz
-            self._current_command(),# 3: cmd rates
-            state[_RPY][:2],        # 2: roll, pitch
-            self._prev_action,      # 4: previous action
+            ang_v,
+            cmd,
+            err,
+            state[_RPY][:2],
+            z,
+            vz,
+            self._prev_action,
         ]).astype(np.float32)
 
     # -----------------------------------------------------------------------

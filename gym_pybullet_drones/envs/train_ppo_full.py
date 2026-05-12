@@ -54,21 +54,21 @@ if __name__ == "__main__":
 
     print("Stage 1 complete.")
 
-    # -----------------------------------------------------------------------
-    # Stage 2 — full 3D random vector commands, generalise across all axes
-    # -----------------------------------------------------------------------
-    env = SubprocVecEnv([
-        make_env("random_vector", episode_len_sec=10.0)
-        for _ in range(N_ENVS)
-    ])
-
-    model = PPO.load("ppo_rate_stage1", env=env)
-
-    # Reduce entropy coef: policy should already be reasonable, exploit more now
-    model.ent_coef = 0.001
-
-    model.learn(total_timesteps=3_000_000)
-    model.save("ppo_rate_full_final")
-    env.close()
-
-    print("Stage 2 complete. Final model saved to ppo_rate_full_final.zip")
+    # # -----------------------------------------------------------------------
+    # # Stage 2 — full 3D random vector commands, generalise across all axes
+    # # -----------------------------------------------------------------------
+    # env = SubprocVecEnv([
+    #     make_env("random_vector", episode_len_sec=10.0)
+    #     for _ in range(N_ENVS)
+    # ])
+    #
+    # model = PPO.load("ppo_rate_stage1", env=env)
+    #
+    # # Reduce entropy coef: policy should already be reasonable, exploit more now
+    # model.ent_coef = 0.001
+    #
+    # model.learn(total_timesteps=3_000_000)
+    # model.save("ppo_rate_full_final")
+    # env.close()
+    #
+    # print("Stage 2 complete. Final model saved to ppo_rate_full_final.zip")

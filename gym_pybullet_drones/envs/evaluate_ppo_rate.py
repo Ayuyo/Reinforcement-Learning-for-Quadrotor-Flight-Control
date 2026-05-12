@@ -14,7 +14,7 @@ from rate_tracking_env import RateTrackingEnv
 # Configuration
 # ============================================================
 
-MODEL_PATH = "ppo_rate_full_final.zip"   # change if needed
+MODEL_PATH = "ppo_rate_stage1.zip"   # change if needed
 OUTPUT_ROOT = "results_ppo_eval"
 
 STEP_TIME = 2.0
